@@ -1,0 +1,61 @@
+name: Kompilasi APK
+
+on:
+  push:
+    branches: [main, master]
+  workflow_dispatch:
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Ambil kode
+        uses: actions/checkout@v4
+
+      - name: Pasang Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Pasang Java 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      # Mencari folder yang berisi capacitor.config.json, jadi tidak masalah
+      # file proyek ada di akar repo atau di dalam subfolder.
+      - name: Cari folder proyek
+        id: proyek
+        run: |
+          CFG=$(find . -name capacitor.config.json -not -path "*/node_modules/*" | head -n 1)
+          if [ -z "$CFG" ]; then
+            echo "capacitor.config.json tidak ditemukan. Pastikan semua file proyek ikut di-commit."
+            exit 1
+          fi
+          echo "dir=$(dirname "$CFG")" >> "$GITHUB_OUTPUT"
+
+      - name: Pasang dependensi
+        working-directory: ${{ steps.proyek.outputs.dir }}
+        run: npm install
+
+      # Folder android/ dibuat di sini. Tanpa langkah ini Gradle tidak
+      # menemukan build.gradle.
+      - name: Buat proyek Android dan sinkronkan
+        working-directory: ${{ steps.proyek.outputs.dir }}
+        run: |
+          if [ ! -d android ]; then npx cap add android; fi
+          npx cap sync android
+
+      - name: Kompilasi APK debug
+        working-directory: ${{ steps.proyek.outputs.dir }}/android
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleDebug
+
+      - name: Simpan APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: bilik-suara-apk
+          path: ${{ steps.proyek.outputs.dir }}/android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
